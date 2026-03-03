@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Super Corrida: Master Fix</title>
+    <style>
+        :root { --primary: #f1c40f; --bg: #111; }
+        body { margin: 0; overflow: hidden; background: var(--bg); font-family: 'Segoe UI', sans-serif; touch-action: none; color: white; }
+        canvas { display: block; background: #333; margin: 0 auto; }
+        
+        #ui { position: absolute; top: 10px; left: 10px; pointer-events: none; z-index: 5; text-shadow: 2px 2px 4px black; }
+        #pauseBtn { position: absolute; top: 10px; right: 10px; padding: 10px 15px; background: rgba(255,255,255,0.2); border: 1px solid white; color: white; border-radius: 5px; z-index: 6; cursor: pointer; display: none; }
+        
+        .overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 10; }
+        .container { background: #222; padding: 20px; border-radius: 20px; border: 2px solid #444; text-align: center; width: 85%; max-width: 400px; max-height: 90vh; overflow-y: auto; }
+        
+        h1 { margin: 0 0 10px; color: var(--primary); font-size: 1.5rem; }
+        .selector-label { font-size: 0.7rem; color: #888; text-transform: uppercase; display: block; margin: 10px 0 5px; }
+        
+        .btn-group { display: flex; gap: 5px; justify-content: center; margin-bottom: 10px; flex-wrap: wrap; }
+        button.option { background: #333; color: #fff; border: 1px solid #555; padding: 8px; border-radius: 5px; flex: 1; font-size: 0.75rem; cursor: pointer; min-width: 80px; }
+        button.option.active { background: var(--primary); color: #000; border-color: var(--primary); font-weight: bold; }
+        
+        .car-option { background: #333; border: 2px solid #555; padding: 10px; border-radius: 10px; cursor: pointer; flex: 1; min-width: 100px; }
+        .car-option.active { border-color: var(--primary); background: #444; }
+
+        .color-dot { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; }
+        .color-dot.active { transform: scale(1.2); box-shadow: 0 0 8px var(--primary); }
+
+        .start-btn { padding: 15px; border: none; border-radius: 50px; background: var(--primary); color: #000; font-weight: bold; width: 100%; margin-top: 15px; font-size: 1.1rem; cursor: pointer; }
+        
+        .leaderboard { background: #111; border-radius: 10px; padding: 8px; margin: 10px 0; font-size: 0.8rem; text-align: left; }
+        .leaderboard-item { display: flex; justify-content: space-between; border-bottom: 1px solid #222; padding: 3px 0; }
+        
+        #pauseMenu { display: none; z-index: 20; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <b>Pontos:</b> <span id="scoreText">0</span> | <span id="timeIndicator">DIA</span>
+    </div>
+    <button id="pauseBtn" onclick="pauseGame()">PAUSE</button>
+
+    <div id="overlay" class="overlay">
+        <div class="container">
+            <h1>SUPER CORRIDA</h1>
+            
+            <input type="text" id="playerName" placeholder="Nome do Piloto" style="padding:10px; width:80%; margin-bottom:10px; border-radius:5px; border:none; text-align:center;">
+
+            <div class="leaderboard">
+                <div style="color:var(--primary); text-align:center; margin-bottom:5px;">TOP RECORDS</div>
+                <div id="leaderboardList"></div>
+            </div>
+
+            <span class="selector-label">Dificuldade</span>
+            <div class="btn-group" id="diffGroup">
+                <button class="option" data-val="easy">Fácil</button>
+                <button class="option active" data-val="hard">Difícil</button>
+            </div>
+
+            <span class="selector-label">Iluminação</span>
+            <div class="btn-group" id="timeGroup">
+                <button class="option active" data-val="day">Dia</button>
+                <button class="option" data-val="night">Noite</button>
+                <button class="option" data-val="cycle">Ciclo</button>
+            </div>
+
+            <span class="selector-label">Veículo</span>
+            <div class="btn-group" id="carGroup">
+                <div class="car-option active" data-val="uno"><b>UNO</b></div>
+                <div class="car-option" data-val="ferrari"><b>FERRARI</b></div>
+            </div>
+
+            <span class="selector-label">Cor da Pintura</span>
+            <div class="btn-group" id="colorGroup">
+                <div class="color-dot active" style="background:#3498db;" data-val="#3498db"></div>
+                <div class="color-dot" style="background:#e74c3c;" data-val="#e74c3c"></div>
+                <div class="color-dot" style="background:#2ecc71;" data-val="#2ecc71"></div>
+                <div class="color-dot" style="background:#f1c40f;" data-val="#f1c40f"></div>
+            </div>
+
+            <button class="start-btn" onclick="startGame()">INICIAR</button>
+        </div>
+    </div>
+
+    <div id="pauseMenu" class="overlay">
+        <div class="container" style="max-width:250px;">
+            <h2>PAUSADO</h2>
+            <button class="start-btn" onclick="resumeGame()">CONTINUAR</button>
+            <button class="start-btn" style="background:#555; color:white;" onclick="location.reload()">MENU</button>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+canvas.width = window.innerWidth > 400 ? 400 : window.innerWidth;
+canvas.height = window.innerHeight;
+
+// Configurações e Estado
+let gameActive = false, isPaused = false;
+let score = 0, enemySpeed = 5;
+let enemies = [], playerPosHistory = [];
+let diff = 'hard', timeMode = 'day', isNight = false;
+
+const player = { x: canvas.width/2 - 25, y: canvas.height - 120, w: 50, h: 85, color: "#3498db", model: "uno" };
+
+// --- LÓGICA DOS BOTÕES ---
+function initSelectors(groupId, callback) {
+    const parent = document.getElementById(groupId);
+    parent.querySelectorAll('.option, .car-option, .color-dot').forEach(btn => {
+        btn.addEventListener('click', () => {
+            parent.querySelector('.active').classList.remove('active');
+            btn.classList.add('active');
+            callback(btn.dataset.val);
+        });
+    });
+}
+
+initSelectors('diffGroup', (val) => diff = val);
+initSelectors('timeGroup', (val) => timeMode = val);
+initSelectors('carGroup', (val) => player.model = val);
+initSelectors('colorGroup', (val) => player.color = val);
+
+// --- RANKING ---
+let records = JSON.parse(localStorage.getItem("racingRecords")) || [{name: "Sena", score: 100}];
+function showRanking() {
+    const list = document.getElementById("leaderboardList");
+    list.innerHTML = records.sort((a,b)=>b.score - a.score).slice(0, 3)
+        .map((r, i) => `<div class="leaderboard-item"><span>${i+1}. ${r.name}</span><span>${r.score}</span></div>`).join('');
+}
+showRanking();
+
+// --- JOGO ---
+function startGame() {
+    const name = document.getElementById("playerName").value;
+    if(!name) return alert("Insira seu nome!");
+    
+    gameActive = true;
+    score = 0;
+    enemies = [];
+    enemySpeed = (diff === 'hard' ? 7 : 4);
+    isNight = (timeMode === 'night');
+    
+    document.getElementById("overlay").style.display = "none";
+    document.getElementById("pauseBtn").style.display = "block";
+    update();
+}
+
+function pauseGame() { isPaused = true; document.getElementById("pauseMenu").style.display = "flex"; }
+function resumeGame() { isPaused = false; document.getElementById("pauseMenu").style.display = "none"; update(); }
+
+// Movimento por arraste
+canvas.addEventListener("touchmove", e => {
+    if(!gameActive || isPaused) return;
+    player.x = (e.touches[0].clientX - canvas.getBoundingClientRect().left) - player.w/2;
+    e.preventDefault();
+}, {passive: false});
+
+function drawCar(car, isPlayer = false) {
+    ctx.save();
+    ctx.fillStyle = isPlayer ? player.color : "#555";
+    ctx.shadowBlur = isNight ? 15 : 0;
+    ctx.shadowColor = isPlayer ? "#fff" : "#f00";
+    
+    // Corpo do carro
+    ctx.beginPath();
+    ctx.roundRect(car.x, car.y, car.w, car.h, 10);
+    ctx.fill();
+
+    // Vidro
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.fillRect(car.x + 8, car.y + 12, car.w - 16, 18);
+
+    // Faróis
+    ctx.fillStyle = isPlayer ? "#ff0" : "#f44";
+    ctx.fillRect(car.x+5, isPlayer?car.y:car.y+car.h-5, 10, 5);
+    ctx.fillRect(car.x+car.w-15, isPlayer?car.y:car.y+car.h-5, 10, 5);
+    
+    // Detalhe Uno (Escada)
+    if((isPlayer && player.model === 'uno') || (!isPlayer && Math.random() > 0.5)) {
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+        ctx.strokeRect(car.x + 15, car.y + 10, 15, 50);
+    }
+    ctx.restore();
+}
+
+function update() {
+    if(!gameActive || isPaused) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // Lógica do Ciclo
+    if(timeMode === 'cycle') isNight = (Math.floor(score / 50) % 2 !== 0);
+    document.getElementById("timeIndicator").innerText = isNight ? "NOITE" : "DIA";
+
+    // Fundo da estrada
+    ctx.fillStyle = "#333";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "rgba(255,255,255,0.2)";
+    ctx.setLineDash([30, 30]);
+    ctx.lineDashOffset = -(Date.now() / 10) % 60;
+    ctx.strokeRect(canvas.width/2, 0, 1, canvas.height);
+
+    // Player
+    player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
+    drawCar(player, true);
+    playerPosHistory.push(player.x);
+    if(playerPosHistory.length > 50) playerPosHistory.shift();
+
+    // Inimigos
+    if(enemies.length < 4 && Math.random() < (diff === 'hard' ? 0.05 : 0.02)) {
+        let spawnX = Math.random() * (canvas.width - 50);
+        // IA persegue se for difícil
+        if(diff === 'hard' && Math.random() > 0.5) spawnX = playerPosHistory[0] || spawnX;
+        enemies.push({ x: spawnX, y: -100, w: 50, h: 85 });
+    }
+
+    enemies.forEach((e, i) => {
+        e.y += enemySpeed;
+        drawCar(e);
+
+        // Colisão
+        if(player.x < e.x + e.w - 10 && player.x + player.w - 10 > e.x && 
+           player.y < e.y + e.h - 10 && player.y + player.h - 10 > e.y) {
+            gameActive = false;
+            const name = document.getElementById("playerName").value;
+            records.push({name, score});
+            localStorage.setItem("racingRecords", JSON.stringify(records));
+            alert("BATIDA! Pontos: " + score);
+            location.reload();
+        }
+
+        if(e.y > canvas.height) {
+            enemies.splice(i, 1);
+            score++;
+            document.getElementById("scoreText").innerText = score;
+            if(score % 10 === 0) enemySpeed += 0.5;
+        }
+    });
+
+    if(isNight) { ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(0,0,canvas.width, canvas.height); }
+
+    requestAnimationFrame(update);
+}
+</script>
+</body>
+</html>
